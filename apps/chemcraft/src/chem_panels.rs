@@ -19,6 +19,7 @@ pub enum InspectorTab {
     Analysis,
     Nmr,
     Reaction,
+    KbRadar,
 }
 
 #[derive(Debug, Clone)]

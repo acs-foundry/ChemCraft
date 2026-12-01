@@ -9,6 +9,7 @@ description = "ChemCraft native desktop studio: VectorCraft 2D molecular drawing
 workspace = true
 
 [dependencies]
+craftbio-kb.workspace = true
 craftbio-ui.workspace = true
 eframe.workspace = true
 egui.workspace = true

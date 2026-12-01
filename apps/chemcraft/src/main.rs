@@ -14,12 +14,14 @@ use std::time::Instant;
 use chem_panels::{
     InspectorTab, ReactionPanelState, render_analysis_tab, render_nmr_tab, render_reaction_tab,
 };
+use craftbio_kb::kb_analog_cliff_radar;
 use craftbio_ui::craft_dialogs::{Answer, Dialogs, FileDialog};
 use craftbio_ui::craft_settings::{Location, Settings, SettingsStore};
 use craftbio_ui::{
-    AppAccent, CommonUiPrefs, CraftBioTheme, ThemeMode, WindowConfig, build_viewport,
-    choose_folder, dialogs_for_egui, open_settings, save_file, status_bar, theme_toggle_button,
-    titlebar_pref,
+    AppAccent, CommonUiPrefs, CraftBioTheme, KbRuntimeCache, ThemeMode, WindowConfig,
+    build_viewport, choose_folder, dialogs_for_egui, launch_suite_tool, open_settings,
+    render_kb_analog_radar, render_suite_ribbon_with_actions, save_file, status_bar,
+    theme_toggle_button, titlebar_pref,
 };
 use eframe::egui;
 use egui::{Color32, Pos2, RichText, Sense, Stroke, Vec2};
@@ -146,6 +148,8 @@ pub(crate) struct ChemCraftApp {
     bond_drag_from: Option<usize>,
     last_canvas_scene: Option<VectorScene>,
     arrow_start: Option<[f64; 2]>,
+    kb_cache: KbRuntimeCache,
+    kb_target_filter: String,
 }
 
 impl ChemCraftApp {
@@ -187,6 +191,12 @@ impl ChemCraftApp {
         let admet_cli_available = AdmetCraftProvider::is_external_cli_available();
         let admet_gui_available = AdmetCraftProvider::is_external_gui_available();
         session.prefer_external_admet = admet_cli_available;
+        let kb_cache = KbRuntimeCache::load_local();
+        let kb_target_filter = kb_cache
+            .shared_context
+            .as_ref()
+            .and_then(|s| s.active_target.clone())
+            .unwrap_or_default();
         Self {
             session,
             settings,
@@ -231,6 +241,8 @@ impl ChemCraftApp {
             bond_drag_from: None,
             last_canvas_scene: None,
             arrow_start: None,
+            kb_cache,
+            kb_target_filter,
         }
     }
 
@@ -244,6 +256,9 @@ impl ChemCraftApp {
                         self.import_file(&s);
                     }
                 }
+                (ChemDialogAction::SaveProjectAs, Answer::Saved { path, .. }) => {
+                    self.save_project_to_path(&path);
+                }
                 (ChemDialogAction::SaveProjectAs, Answer::Paths(paths)) => {
                     if let Some(p) = paths.into_iter().next() {
                         self.save_project_to_path(&p);
@@ -254,6 +269,9 @@ impl ChemCraftApp {
                         self.export_dir = dir.display().to_string();
                         self.status_msg = format!("Default folder -> {}", self.export_dir);
                     }
+                }
+                (ChemDialogAction::SaveBytes(bytes), Answer::Saved { path, .. }) => {
+                    self.write_bytes_to_path(&path, &bytes);
                 }
                 (ChemDialogAction::SaveBytes(bytes), Answer::Paths(paths)) => {
                     if let Some(target_path) = paths.into_iter().next() {
@@ -266,7 +284,7 @@ impl ChemCraftApp {
                 (_, Answer::Unavailable(why)) => {
                     self.status_msg = format!("Native dialog unavailable: {why}");
                 }
-                (_, Answer::Message(_)) => {}
+                (_, Answer::Message(_) | Answer::Saved { .. }) => {}
             }
         }
     }
@@ -2881,6 +2899,21 @@ impl eframe::App for ChemCraftApp {
         let bg_lib_act = poll_library_docking_job(&ctx, &mut self.library_win);
         self.handle_library_action(bg_lib_act);
 
+        // 0. Dynamic CraftBio Suite Ribbon
+        egui::Panel::top("craftbio_suite_ribbon").show(ui, |ui| {
+            let act = render_suite_ribbon_with_actions(ui, "chemcraft", &self.kb_cache.ribbon);
+            if act.refresh_requested {
+                self.kb_cache.reload();
+                self.status_msg = "Reloaded CraftBio Suite registry & KB overlays.".to_string();
+            }
+            if let Some(tool_id) = act.clicked_tool {
+                match launch_suite_tool(&tool_id) {
+                    Ok(msg) => self.status_msg = msg,
+                    Err(err) => self.status_msg = format!("Suite launcher: {err}"),
+                }
+            }
+        });
+
         // 1. Craft-Standard Top Menu Bar
         egui::Panel::top("craft_menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -3449,6 +3482,11 @@ impl eframe::App for ChemCraftApp {
                             "Reaction",
                         );
                         ui.selectable_value(&mut self.inspector_tab, InspectorTab::Admet, "ADMET");
+                        ui.selectable_value(
+                            &mut self.inspector_tab,
+                            InspectorTab::KbRadar,
+                            "KB Radar",
+                        );
                     });
                     ui.separator();
                     egui::ScrollArea::vertical().show(ui, |ui| match self.inspector_tab {
@@ -3468,6 +3506,21 @@ impl eframe::App for ChemCraftApp {
                         }
                         InspectorTab::Admet => {
                             self.ui_admet_and_craftbio_contents(ui, "classic");
+                        }
+                        InspectorTab::KbRadar => {
+                            ui.horizontal(|ui| {
+                                ui.label("Target filter:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.kb_target_filter)
+                                        .desired_width(120.0)
+                                        .hint_text("optional e.g. STAT3"),
+                                );
+                            });
+                            let tgt = self.kb_target_filter.trim();
+                            let target_opt = (!tgt.is_empty()).then_some(tgt);
+                            let smi = self.session.canvas_mol.canonical_smiles();
+                            let rep = kb_analog_cliff_radar(&self.kb_cache.kb, &smi, target_opt);
+                            render_kb_analog_radar(ui, &rep, AppAccent::CHEM_AMBER.color32());
                         }
                     });
                 });
