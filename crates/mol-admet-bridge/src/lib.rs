@@ -517,21 +517,28 @@ mod tests {
         assert!(delta.delta_tpsa > 15.0);
         assert!(after.physicochemical.tpsa > 70.0);
 
-        // Verify exact Ertl (2000) TPSA parity on Caffeine (61.82) & Nitrobenzene (43.14)
-        let caf = provider.evaluate_smiles("Cn1cnc2c1c(=O)n(C)c(=O)n2C", Some("Caffeine"))?;
-        assert!(
-            (caf.physicochemical.tpsa - 61.82).abs() < 0.05,
-            "caffeine tpsa={}",
-            caf.physicochemical.tpsa
-        );
-        let nitro = provider.evaluate_smiles("O=[N+]([O-])c1ccccc1", Some("Nitrobenzene"))?;
-        assert!(
-            (nitro.physicochemical.tpsa - 43.14).abs() < 0.05,
-            "nitro tpsa={}",
-            nitro.physicochemical.tpsa
-        );
+        // Verify canonical Ertl (2000) TPSA parity (F4c-02 / C2): cyclic amide nitrogens use
+        // aliphatic amide increments (Caffeine 58.44, 2-pyridone 29.10, N-Me-2-pyridone 20.31,
+        // 1,3-dimethyluracil 40.62), while true aromatic heterocycles keep aromatic increments.
+        for (name, smi, expected) in [
+            ("Caffeine", "Cn1cnc2c1c(=O)n(C)c(=O)n2C", 58.44),
+            ("2-Pyridone", "O=c1cccc[nH]1", 29.10),
+            ("N-Me-2-Pyridone", "O=c1ccccn1C", 20.31),
+            ("1,3-Dimethyluracil", "Cn1ccc(=O)n(C)c1=O", 40.62),
+            ("1-Methylimidazole", "Cn1ccnc1", 17.82),
+            ("Imidazole", "c1c[nH]cn1", 28.68),
+            ("Nitrobenzene", "O=[N+]([O-])c1ccccc1", 43.14),
+            ("Aspirin", "CC(=O)Oc1ccccc1C(=O)O", 63.60),
+        ] {
+            let ev = provider.evaluate_smiles(smi, Some(name))?;
+            assert!(
+                (ev.physicochemical.tpsa - expected).abs() < 0.05,
+                "{name}: expected TPSA {expected:.2}, got {:.2}",
+                ev.physicochemical.tpsa
+            );
+        }
 
-        // Verify 1H & 13C NMR prediction on Ethanol & Aspirin
+        // Verify 1H & 13C NMR prediction + equivalent-nucleus singlet rule (F4c-04 / C4)
         let eth = parse_smiles("CCO").map_err(|e| BridgeError::Calc(e.to_string()))?;
         let eth_nmr = predict_nmr(&eth);
         assert_eq!(eth_nmr.c13_peaks.len(), 2);
@@ -547,6 +554,42 @@ mod tests {
                 .h1_peaks
                 .iter()
                 .any(|p| p.multiplicity == "t" && p.integration == 3)
+        );
+
+        let benzene = parse_smiles("c1ccccc1").map_err(|e| BridgeError::Calc(e.to_string()))?;
+        let benz_nmr = predict_nmr(&benzene);
+        assert_eq!(benz_nmr.h1_peaks.len(), 1);
+        assert_eq!(benz_nmr.h1_peaks[0].multiplicity, "s");
+        assert_eq!(benz_nmr.h1_peaks[0].integration, 6);
+
+        let cyc = parse_smiles("C1CCCCC1").map_err(|e| BridgeError::Calc(e.to_string()))?;
+        let cyc_nmr = predict_nmr(&cyc);
+        assert_eq!(cyc_nmr.h1_peaks.len(), 1);
+        assert_eq!(cyc_nmr.h1_peaks[0].multiplicity, "s");
+        assert_eq!(cyc_nmr.h1_peaks[0].integration, 12);
+
+        let acet = parse_smiles("CC=O").map_err(|e| BridgeError::Calc(e.to_string()))?;
+        let acet_nmr = predict_nmr(&acet);
+        assert!(
+            acet_nmr
+                .h1_peaks
+                .iter()
+                .any(|p| p.multiplicity == "q" && p.integration == 1)
+        );
+        assert!(
+            acet_nmr
+                .h1_peaks
+                .iter()
+                .any(|p| p.multiplicity == "d" && p.integration == 3)
+        );
+
+        let tol = parse_smiles("Cc1ccccc1").map_err(|e| BridgeError::Calc(e.to_string()))?;
+        let tol_nmr = predict_nmr(&tol);
+        assert!(
+            tol_nmr
+                .h1_peaks
+                .iter()
+                .any(|p| p.multiplicity == "s" && p.integration == 3)
         );
         Ok(())
     }

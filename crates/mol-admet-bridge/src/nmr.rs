@@ -27,7 +27,9 @@ pub struct NmrSpectrum {
 /// Predict `1H` and `13C` NMR chemical shift tables for `mol`.
 pub fn predict_nmr(mol: &MolGraph) -> NmrSpectrum {
     let mut c13_raw: Vec<(f64, usize, String)> = Vec::new();
-    let mut h1_raw: Vec<(f64, String, usize, usize, String)> = Vec::new();
+    // Pass 1: compute 1H chemical shift & environment per heavy atom carrying hydrogens
+    // so chemically equivalent neighbors can be excluded from observable 3J splitting (F4c-04).
+    let mut h1_shift_env: Vec<Option<(f64, String, bool, usize)>> = vec![None; mol.atoms.len()];
 
     for (idx, a) in mol.atoms.iter().enumerate() {
         if a.symbol == "C" {
@@ -37,9 +39,44 @@ pub fn predict_nmr(mol: &MolGraph) -> NmrSpectrum {
 
         let h_cnt = usize::from(a.total_h());
         if h_cnt > 0 && a.atomic_number != 1 {
-            let (h_shift, mult, h_env) = predict_h1_group(mol, idx);
-            h1_raw.push((round2(h_shift), mult, h_cnt, idx, h_env));
+            let (h_shift, is_exchangeable, h_env) = predict_h1_shift_env(mol, idx);
+            h1_shift_env[idx] = Some((round2(h_shift), h_env, is_exchangeable, h_cnt));
         }
+    }
+
+    // Pass 2: compute 3J coupling multiplicity excluding chemically equivalent vicinal carbons.
+    let mut h1_raw: Vec<(f64, String, usize, usize, String)> = Vec::new();
+    for (idx, slot) in h1_shift_env.iter().enumerate() {
+        let Some((ppm, env, is_exchangeable, h_cnt)) = slot else {
+            continue;
+        };
+        let mult = if *is_exchangeable {
+            "br s".to_string()
+        } else if has_triple_to(mol, idx, "C") {
+            "s".to_string()
+        } else {
+            let self_key = ((ppm * 50.0).round() as i64, env.as_str());
+            let mut vicinal_h_groups: Vec<usize> = Vec::new();
+            for &(v, bid) in &mol.adj[idx] {
+                if mol.atoms[v].symbol == "C" && mol.bonds[bid].order != BondOrder::Triple {
+                    let vh = usize::from(mol.atoms[v].total_h());
+                    if vh == 0 {
+                        continue;
+                    }
+                    // Equivalent nuclei (same chemical shift within 0.02 ppm and same environment)
+                    // do not split each other observably (e.g. benzene -> s, cyclohexane -> s).
+                    if let Some((v_ppm, v_env, false, _)) = &h1_shift_env[v] {
+                        let nbr_key = ((v_ppm * 50.0).round() as i64, v_env.as_str());
+                        if nbr_key == self_key {
+                            continue;
+                        }
+                    }
+                    vicinal_h_groups.push(vh);
+                }
+            }
+            format_multiplicity(&vicinal_h_groups)
+        };
+        h1_raw.push((*ppm, mult, *h_cnt, idx, env.clone()));
     }
 
     // Group equivalent 13C shifts within 0.05 ppm & same label
@@ -307,7 +344,7 @@ fn ortho_c13_increment(mol: &MolGraph, v: usize) -> f64 {
     }
 }
 
-fn predict_h1_group(mol: &MolGraph, idx: usize) -> (f64, String, String) {
+fn predict_h1_shift_env(mol: &MolGraph, idx: usize) -> (f64, bool, String) {
     let a = &mol.atoms[idx];
     let nbrs = &mol.adj[idx];
 
@@ -317,60 +354,40 @@ fn predict_h1_group(mol: &MolGraph, idx: usize) -> (f64, String, String) {
             let on_acid = nbrs.iter().any(|&(v, _)| is_carbonyl_c(mol, v));
             let on_arom = nbrs.iter().any(|&(v, _)| mol.atoms[v].aromatic);
             if on_acid {
-                return (11.50, "br s".to_string(), "Carboxylic -COOH".to_string());
+                return (11.50, true, "Carboxylic -COOH".to_string());
             }
             if on_arom {
-                return (5.80, "br s".to_string(), "Phenolic -OH".to_string());
+                return (5.80, true, "Phenolic -OH".to_string());
             }
-            return (2.60, "br s".to_string(), "Alcohol -OH".to_string());
+            return (2.60, true, "Alcohol -OH".to_string());
         }
         "N" => {
             if a.aromatic {
-                return (
-                    10.50,
-                    "br s".to_string(),
-                    "Aromatic [nH] (pyrrole/indole)".to_string(),
-                );
+                return (10.50, true, "Aromatic [nH] (pyrrole/indole)".to_string());
             }
             let on_amide = nbrs
                 .iter()
                 .any(|&(v, _)| is_carbonyl_c(mol, v) || mol.atoms[v].symbol == "S");
             let on_arom = nbrs.iter().any(|&(v, _)| mol.atoms[v].aromatic);
             if on_amide {
-                return (
-                    7.80,
-                    "br s".to_string(),
-                    "Amide/Sulfonamide -NH".to_string(),
-                );
+                return (7.80, true, "Amide/Sulfonamide -NH".to_string());
             }
             if on_arom {
-                return (4.10, "br s".to_string(), "Aniline -NH".to_string());
+                return (4.10, true, "Aniline -NH".to_string());
             }
-            return (1.60, "br s".to_string(), "Amine -NH".to_string());
+            return (1.60, true, "Amine -NH".to_string());
         }
-        "S" => return (1.50, "br s".to_string(), "Thiol -SH".to_string()),
+        "S" => return (1.50, true, "Thiol -SH".to_string()),
         _ => {}
     }
 
-    // Compute vicinal 3J coupling partner count (H atoms on adjacent C atoms)
-    let mut vicinal_h_groups: Vec<usize> = Vec::new();
-    for &(v, bid) in nbrs {
-        if mol.atoms[v].symbol == "C" && mol.bonds[bid].order != BondOrder::Triple {
-            let vh = usize::from(mol.atoms[v].total_h());
-            if vh > 0 {
-                vicinal_h_groups.push(vh);
-            }
-        }
-    }
-    let mult = format_multiplicity(&vicinal_h_groups);
-
     // Aldehyde C(=O)H
     if has_double_to(mol, idx, "O") {
-        return (9.75, mult, "Aldehyde -CHO".to_string());
+        return (9.75, false, "Aldehyde -CHO".to_string());
     }
     // Terminal alkyne C#CH
     if has_triple_to(mol, idx, "C") {
-        return (2.35, "s".to_string(), "Alkyne C#CH".to_string());
+        return (2.35, false, "Alkyne C#CH".to_string());
     }
     // Aromatic C-H (benzene base 7.26 + ortho/meta increments)
     if a.aromatic {
@@ -391,7 +408,7 @@ fn predict_h1_group(mol: &MolGraph, idx: usize) -> (f64, String, String) {
                 }
             }
         }
-        return (ppm.clamp(5.80, 9.60), mult, "Aromatic C-H".to_string());
+        return (ppm.clamp(5.80, 9.60), false, "Aromatic C-H".to_string());
     }
     // Alkene C=C-H
     if nbrs
@@ -418,7 +435,11 @@ fn predict_h1_group(mol: &MolGraph, idx: usize) -> (f64, String, String) {
                 }
             }
         }
-        return (ppm.clamp(4.40, 8.20), mult, "Vinyl/Alkene =C-H".to_string());
+        return (
+            ppm.clamp(4.40, 8.20),
+            false,
+            "Vinyl/Alkene =C-H".to_string(),
+        );
     }
 
     // Aliphatic C-H (Shoolery's rule: base CH3=0.86, CH2=1.25, CH=1.55 + alpha substituent deltas)
@@ -468,7 +489,7 @@ fn predict_h1_group(mol: &MolGraph, idx: usize) -> (f64, String, String) {
         2 => "Aliphatic -CH2-",
         _ => "Aliphatic >CH-",
     };
-    (ppm.clamp(0.50, 7.60), mult, env.to_string())
+    (ppm.clamp(0.50, 7.60), false, env.to_string())
 }
 
 fn ortho_h1_increment(mol: &MolGraph, v: usize) -> f64 {

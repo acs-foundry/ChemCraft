@@ -333,6 +333,18 @@ enum SubCmd {
         #[arg(long)]
         out_dir: PathBuf,
     },
+    /// Query CraftBio KB Layer 1/2 overlays for chemical analogs, negative results, failure modes & activity cliffs.
+    KbRadar {
+        /// Query SMILES string.
+        #[arg(long)]
+        smiles: String,
+        /// Optional biological target symbol (e.g. `JAK2`, `STAT3`).
+        #[arg(long)]
+        target: Option<String>,
+        /// Optional `.kbpack.zip` overlay path(s); defaults to `$CRAFT_DATA_DIR/knowledge/overlays/`.
+        #[arg(long)]
+        kb_overlay: Vec<PathBuf>,
+    },
     /// Start the hardened MCP server (stdio or TCP with token + sandbox).
     Mcp {
         #[arg(long)]
@@ -748,6 +760,33 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 render_next_round_seeds_smi(&report, top_seeds),
             )?;
             println!("{report_json}");
+        }
+        SubCmd::KbRadar {
+            smiles,
+            target,
+            kb_overlay,
+        } => {
+            let mol = parse_smiles(&smiles)?;
+            let canon = mol.try_canonical_smiles()?;
+            let analysis = analyze_molecule(&mol);
+            let cwd = std::env::current_dir()?;
+            let sb = craftbio_sandbox::PathSandbox::new(
+                Some(cwd),
+                None,
+                craftbio_sandbox::DEFAULT_MAX_FILE_BYTES,
+            )?;
+            let (kb, warnings) = craftbio_kb::mount_kb_overlays_or_default(&sb, &kb_overlay)?;
+            let radar = craftbio_kb::kb_analog_cliff_radar(&kb, &canon, target.as_deref());
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "canonical_smiles": canon,
+                    "formula": analysis.formula,
+                    "molecular_weight": analysis.molecular_weight,
+                    "radar": radar,
+                    "mount_warnings": warnings,
+                }))?
+            );
         }
         SubCmd::Mcp {
             read_root,

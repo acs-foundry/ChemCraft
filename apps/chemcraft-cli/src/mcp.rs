@@ -751,7 +751,10 @@ fn tool_draw_from_smiles(args: &Value) -> Result<Value, String> {
     generate_2d_coords(&mut mol);
     let scene = build_mol_scene(&mol, &SceneStyle::default(), &[]);
     let svg = scene_to_svg(&scene);
-    let can = mol.canonical_smiles();
+    let can = match mol.try_canonical_smiles() {
+        Ok(s) => s,
+        Err(e) => return Ok(tool_err(format!("canonical SMILES error: {e}"))),
+    };
     let key = mol.structural_key();
     let formula = mol.formula();
     let warnings = mol.warnings.clone();
@@ -809,8 +812,14 @@ fn tool_mutate_scaffold(args: &Value) -> Result<Value, String> {
         Err(e) => return Ok(tool_err(format!("mutation error: {e}"))),
     };
     generate_2d_coords(&mut mutated);
-    let new_smi = mutated.canonical_smiles();
-    let old_smi = mol.canonical_smiles();
+    let new_smi = match mutated.try_canonical_smiles() {
+        Ok(s) => s,
+        Err(e) => return Ok(tool_err(format!("canonical SMILES error: {e}"))),
+    };
+    let old_smi = match mol.try_canonical_smiles() {
+        Ok(s) => s,
+        Err(e) => return Ok(tool_err(format!("canonical SMILES error: {e}"))),
+    };
     let (delta, eval) =
         match compute_admet_delta(&AdmetCraftProvider::default(), &old_smi, &new_smi, name) {
             Ok(res) => res,
@@ -1389,7 +1398,10 @@ fn tool_name_to_structure(args: &Value) -> Result<Value, String> {
         .ok_or_else(|| "missing 'name'".to_string())?;
     let mol = resolve_chemical_name(name).map_err(|e| e.to_string())?;
     let analysis = analyze_molecule(&mol);
-    let smi = mol.canonical_smiles();
+    let smi = match mol.try_canonical_smiles() {
+        Ok(s) => s,
+        Err(e) => return Ok(tool_err(format!("canonical SMILES error: {e}"))),
+    };
     Ok(tool_ok(
         format!(
             "Resolved '{name}' -> {smi} ({})",
@@ -1433,7 +1445,10 @@ fn tool_cdxml_io(args: &Value, sandbox: &PathSandbox) -> Result<Value, String> {
         };
         let mol = parse_cdxml(&xml).map_err(|e| e.to_string())?;
         let analysis = analyze_molecule(&mol);
-        let smi = mol.canonical_smiles();
+        let smi = match mol.try_canonical_smiles() {
+            Ok(s) => s,
+            Err(e) => return Ok(tool_err(format!("canonical SMILES error: {e}"))),
+        };
         return Ok(tool_ok(
             format!("Parsed CDXML -> {smi} ({})", analysis.formula_with_charge),
             json!({
@@ -1497,7 +1512,10 @@ fn tool_attach_superatom(args: &Value) -> Result<Value, String> {
     let mol = parse_smiles(smiles).map_err(|e| e.to_string())?;
     let updated = attach_superatom_group(&mol, atom_idx, group).map_err(|e| e.to_string())?;
     let analysis = analyze_molecule(&updated);
-    let smi = updated.canonical_smiles();
+    let smi = match updated.try_canonical_smiles() {
+        Ok(s) => s,
+        Err(e) => return Ok(tool_err(format!("canonical SMILES error: {e}"))),
+    };
     Ok(tool_ok(
         format!(
             "Attached {group} -> {smi} ({})",

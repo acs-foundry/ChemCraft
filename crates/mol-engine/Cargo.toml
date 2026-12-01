@@ -9,6 +9,7 @@ description = "Session state, Copy-on-Write structural Undo/Redo, CommandRegistr
 workspace = true
 
 [dependencies]
+craftbio-sandbox.workspace = true
 crc32fast.workspace = true
 flate2.workspace = true
 libc.workspace = true
@@ -20,6 +21,3 @@ rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-rustix.workspace = true

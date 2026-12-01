@@ -1080,8 +1080,19 @@ impl MolGraph {
         false
     }
 
+    /// Lossy canonical SMILES helper retained for UI display convenience.
+    ///
+    /// Prefer [`Self::try_canonical_smiles`] or [`Self::canonical_smiles_opt`] for CLI, MCP,
+    /// database, and serialization paths so graphs exceeding 99 simultaneous ring closures
+    /// propagate an explicit error instead of emitting an empty string (audit F4c-03 / C3).
     pub fn canonical_smiles(&self) -> String {
         self.try_canonical_smiles().unwrap_or_default()
+    }
+
+    /// Fallible Option wrapper over [`Self::try_canonical_smiles`] (returns `None` if the graph
+    /// cannot be serialized without exceeding 99 simultaneous open ring closures).
+    pub fn canonical_smiles_opt(&self) -> Option<String> {
+        self.try_canonical_smiles().ok()
     }
 
     pub fn try_canonical_smiles(&self) -> Result<String, MolError> {

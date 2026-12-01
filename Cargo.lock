@@ -673,7 +673,9 @@ name = "chemcraft-cli"
 version = "2.0.0"
 dependencies = [
  "clap",
+ "craftbio-kb",
  "craftbio-report",
+ "craftbio-sandbox",
  "craftbio-scene",
  "mol-admet-bridge",
  "mol-engine",
@@ -970,18 +972,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "craftbio-compute"
+version = "2.1.0"
+source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.1.0#6e8d965b78dec4fb6d2bf372f17a96a308e1bbca"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craftbio-kb"
+version = "2.1.0"
+source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.1.0#6e8d965b78dec4fb6d2bf372f17a96a308e1bbca"
+dependencies = [
+ "craftbio-compute",
+ "craftbio-report",
+ "craftbio-sandbox",
+ "craftbio-scene",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craftbio-report"
-version = "2.0.0"
-source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.0.0#8b62f4b0df03c8cf423cea54b4f56f871d56889c"
+version = "2.1.0"
+source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.1.0#6e8d965b78dec4fb6d2bf372f17a96a308e1bbca"
 dependencies = [
  "serde",
  "serde_json",
 ]
 
 [[package]]
+name = "craftbio-sandbox"
+version = "2.1.0"
+source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.1.0#6e8d965b78dec4fb6d2bf372f17a96a308e1bbca"
+dependencies = [
+ "rustix 1.1.6",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craftbio-scene"
-version = "2.0.0"
-source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.0.0#8b62f4b0df03c8cf423cea54b4f56f871d56889c"
+version = "2.1.0"
+source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.1.0#6e8d965b78dec4fb6d2bf372f17a96a308e1bbca"
 dependencies = [
  "craft-ipc",
  "crc32fast",
@@ -993,8 +1029,8 @@ dependencies = [
 
 [[package]]
 name = "craftbio-ui"
-version = "2.0.0"
-source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.0.0#8b62f4b0df03c8cf423cea54b4f56f871d56889c"
+version = "2.1.0"
+source = "git+https://github.com/acs-foundry/craftbio-libs?tag=v2.1.0#6e8d965b78dec4fb6d2bf372f17a96a308e1bbca"
 dependencies = [
  "craft-dialogs",
  "craft-i18n",
@@ -1002,8 +1038,11 @@ dependencies = [
  "craft-settings",
  "craft-ui",
  "craft-window",
+ "craftbio-kb",
+ "craftbio-sandbox",
  "egui",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2394,6 +2433,7 @@ dependencies = [
 name = "mol-engine"
 version = "2.0.0"
 dependencies = [
+ "craftbio-sandbox",
  "crc32fast",
  "flate2",
  "libc",
@@ -2402,7 +2442,6 @@ dependencies = [
  "mol-sar",
  "mol-vector",
  "rayon",
- "rustix 1.1.6",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

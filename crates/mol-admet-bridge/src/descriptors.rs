@@ -549,6 +549,40 @@ fn count_hbd(mol: &MolGraph) -> usize {
         .count()
 }
 
+/// True when neutral ring nitrogen `a_idx` is a cyclic amide/lactam/urea/pyridone/uracil/xanthine
+/// nitrogen (pyrrole-like `sp2` lone-pair nitrogen in an aromatic ring directly bonded to a ring
+/// carbon with an exocyclic `=O` or `=S`). Under canonical Ertl (2000) TPSA, such nitrogens use
+/// aliphatic amide contributions (`3.24` for `>N-R`, `12.03` for `-NH-`) rather than aromatic
+/// pyrrole contributions (`4.93` / `15.79`), matching published values for caffeine (58.44),
+/// 2-pyridone (29.10), N-methyl-2-pyridone (20.31), and 1,3-dimethyluracil (40.62).
+fn is_cyclic_amide_nitrogen(
+    mol: &MolGraph,
+    a_idx: usize,
+    n_arom: usize,
+    n_single: usize,
+    n_double: usize,
+    n_triple: usize,
+    h: usize,
+) -> bool {
+    if n_arom < 2 || n_double != 0 || n_triple != 0 || (n_single + h) != 1 {
+        return false;
+    }
+    if mol.atoms[a_idx].ring_sizes.is_empty() {
+        return false;
+    }
+    mol.adj[a_idx].iter().any(|&(nb, bid)| {
+        if mol.bonds[bid].order != BondOrder::Aromatic || mol.atoms[nb].symbol != "C" {
+            return false;
+        }
+        mol.adj[nb].iter().any(|&(exo, exo_bid)| {
+            exo != a_idx
+                && mol.bonds[exo_bid].order == BondOrder::Double
+                && matches!(mol.atoms[exo].symbol.as_str(), "O" | "S")
+                && mol.atoms[exo].ring_sizes.is_empty()
+        })
+    })
+}
+
 /// Exact Ertl, Rohde & Selzer (J. Med. Chem. 2000, 43, 3714-3717) Topological Polar Surface Area
 /// covering all neutral and formally charged N and O topological environments.
 fn compute_tpsa(mol: &MolGraph) -> f64 {
@@ -576,7 +610,10 @@ fn compute_tpsa(mol: &MolGraph) -> f64 {
         match a.symbol.as_str() {
             "N" => {
                 let contrib = if q == 0 {
-                    if a.aromatic || n_arom >= 2 {
+                    let cyclic_amide = is_cyclic_amide_nitrogen(
+                        mol, a.id, n_arom, n_single, n_double, n_triple, h,
+                    );
+                    if (a.aromatic || n_arom >= 2) && !cyclic_amide {
                         match (n_arom, n_single, n_double, h) {
                             (3, 0, 0, 0) => 4.41,
                             (_, 0, 0, 0) => 12.89,
@@ -597,7 +634,8 @@ fn compute_tpsa(mol: &MolGraph) -> f64 {
                             _ => (30.5 - 8.2 * (heavy_deg as f64) + 1.5 * (h as f64)).max(0.0),
                         }
                     } else {
-                        match (n_single, h, in_3_ring) {
+                        let eff_single = n_single + n_arom;
+                        match (eff_single, h, in_3_ring) {
                             (3, 0, true) => 3.01,
                             (3, 0, false) => 3.24,
                             (2, 1, true) => 21.94,
