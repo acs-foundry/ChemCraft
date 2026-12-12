@@ -795,7 +795,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             allow_remote,
             mcp_token,
         } => {
-            let sandbox = PathSandbox::new(read_root.as_deref(), write_root.as_deref())?;
+            let (eff_read, eff_write) =
+                craftbio_sandbox::resolve_sandbox_roots("CHEMCRAFT", read_root, write_root);
+            let sandbox = PathSandbox::new(eff_read.as_deref(), eff_write.as_deref())?;
             if let Some(addr) = tcp {
                 let tok = mcp_token.or_else(|| std::env::var("CHEMCRAFT_MCP_TOKEN").ok());
                 mcp::run_mcp_tcp(&addr, &sandbox, allow_remote, tok)?;

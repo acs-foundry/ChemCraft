@@ -24,6 +24,7 @@ use mol_vector::{
     export_sar_grid_png_bytes, export_sar_grid_svg, generate_2d_coords, scene_to_eps,
     scene_to_pdf_bytes, scene_to_png_bytes, scene_to_svg,
 };
+use craftbio_report::McpErrorDetail;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -56,6 +57,18 @@ struct JsonRpcResponse {
 struct JsonRpcError {
     code: i64,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<Value>,
+}
+
+fn rpc_error(code: i64, message: impl Into<String>) -> JsonRpcError {
+    let msg = message.into();
+    let data = Some(McpErrorDetail::classify_common(&msg).to_json_value());
+    JsonRpcError {
+        code,
+        message: msg,
+        data,
+    }
 }
 
 struct SessionAuth {
@@ -135,10 +148,10 @@ fn handle_accepted_tcp(
             jsonrpc: "2.0",
             id: Value::Null,
             result: None,
-            error: Some(JsonRpcError {
-                code: -32001,
-                message: "server busy: too many concurrent TCP connections".to_string(),
-            }),
+            error: Some(rpc_error(
+                -32001,
+                "server busy: too many concurrent TCP connections",
+            )),
         };
         let _ = write_json_line(&mut stream, &err_resp);
         drop(guard);
@@ -228,12 +241,12 @@ fn serve_stream<R: BufRead, W: Write>(
                     jsonrpc: "2.0",
                     id: Value::Null,
                     result: None,
-                    error: Some(JsonRpcError {
-                        code: -32600,
-                        message: format!(
+                    error: Some(rpc_error(
+                        -32600,
+                        format!(
                             "request exceeds maximum message size ({MAX_MCP_MESSAGE_BYTES} bytes)"
                         ),
-                    }),
+                    )),
                 };
                 write_json_line(writer, &err_resp)?;
             }
@@ -249,10 +262,7 @@ fn serve_stream<R: BufRead, W: Write>(
                             jsonrpc: "2.0",
                             id: Value::Null,
                             result: None,
-                            error: Some(JsonRpcError {
-                                code: -32700,
-                                message: format!("parse error: {e}"),
-                            }),
+                            error: Some(rpc_error(-32700, format!("parse error: {e}"))),
                         };
                         write_json_line(writer, &resp)?;
                         continue;
@@ -266,10 +276,10 @@ fn serve_stream<R: BufRead, W: Write>(
                             jsonrpc: "2.0",
                             id: raw_val.get("id").cloned().unwrap_or(Value::Null),
                             result: None,
-                            error: Some(JsonRpcError {
-                                code: -32600,
-                                message: format!("invalid JSON-RPC request: {e}"),
-                            }),
+                            error: Some(rpc_error(
+                                -32600,
+                                format!("invalid JSON-RPC request: {e}"),
+                            )),
                         };
                         write_json_line(writer, &resp)?;
                         continue;
@@ -282,11 +292,10 @@ fn serve_stream<R: BufRead, W: Write>(
                             jsonrpc: "2.0",
                             id: req.id.unwrap_or(Value::Null),
                             result: None,
-                            error: Some(JsonRpcError {
-                                code: -32600,
-                                message: "invalid request: 'jsonrpc' must equal \"2.0\""
-                                    .to_string(),
-                            }),
+                            error: Some(rpc_error(
+                                -32600,
+                                "invalid request: 'jsonrpc' must equal \"2.0\"",
+                            )),
                         };
                         write_json_line(writer, &resp)?;
                     }
@@ -305,10 +314,10 @@ fn serve_stream<R: BufRead, W: Write>(
                         jsonrpc: "2.0",
                         id,
                         result: None,
-                        error: Some(JsonRpcError {
-                            code: -32603,
-                            message: "internal error during MCP request execution".to_string(),
-                        }),
+                        error: Some(rpc_error(
+                            -32603,
+                            "internal error during MCP request execution",
+                        )),
                     },
                 };
                 write_json_line(writer, &resp)?;
@@ -355,10 +364,10 @@ fn handle_request(
                     jsonrpc: "2.0",
                     id,
                     result: None,
-                    error: Some(JsonRpcError {
-                        code: -32001,
-                        message: "unauthorized: invalid or missing token".to_string(),
-                    }),
+                    error: Some(rpc_error(
+                        -32001,
+                        "unauthorized: invalid or missing token",
+                    )),
                 };
             }
         }
@@ -380,10 +389,10 @@ fn handle_request(
             jsonrpc: "2.0",
             id,
             result: None,
-            error: Some(JsonRpcError {
-                code: -32002,
-                message: "server not initialized: call 'initialize' first".to_string(),
-            }),
+            error: Some(rpc_error(
+                -32002,
+                "server not initialized: call 'initialize' first",
+            )),
         };
     }
 
@@ -406,10 +415,7 @@ fn handle_request(
                     jsonrpc: "2.0",
                     id,
                     result: None,
-                    error: Some(JsonRpcError {
-                        code: -32602,
-                        message: "invalid params: missing 'name'".to_string(),
-                    }),
+                    error: Some(rpc_error(-32602, "invalid params: missing 'name'")),
                 };
             };
             let args = params
@@ -421,10 +427,10 @@ fn handle_request(
                     jsonrpc: "2.0",
                     id,
                     result: None,
-                    error: Some(JsonRpcError {
-                        code: -32602,
-                        message: "invalid params: 'arguments' must be a JSON object".to_string(),
-                    }),
+                    error: Some(rpc_error(
+                        -32602,
+                        "invalid params: 'arguments' must be a JSON object",
+                    )),
                 };
             }
             match dispatch_tool(name, &args, sandbox) {
@@ -438,10 +444,7 @@ fn handle_request(
                     jsonrpc: "2.0",
                     id,
                     result: None,
-                    error: Some(JsonRpcError {
-                        code: -32602,
-                        message: invalid_param_msg,
-                    }),
+                    error: Some(rpc_error(-32602, invalid_param_msg)),
                 },
             }
         }
@@ -449,10 +452,7 @@ fn handle_request(
             jsonrpc: "2.0",
             id,
             result: None,
-            error: Some(JsonRpcError {
-                code: -32601,
-                message: format!("method not found: {other}"),
-            }),
+            error: Some(rpc_error(-32601, format!("method not found: {other}"))),
         },
     }
 }
