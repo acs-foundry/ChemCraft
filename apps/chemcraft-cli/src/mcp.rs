@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use craftbio_report::McpErrorDetail;
 use mol_admet_bridge::{
     AdmetCraftProvider, AdmetProvider, AdmetReportFormat, compute_admet_delta, predict_nmr,
 };
@@ -24,7 +25,6 @@ use mol_vector::{
     export_sar_grid_png_bytes, export_sar_grid_svg, generate_2d_coords, scene_to_eps,
     scene_to_pdf_bytes, scene_to_png_bytes, scene_to_svg,
 };
-use craftbio_report::McpErrorDetail;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -364,10 +364,7 @@ fn handle_request(
                     jsonrpc: "2.0",
                     id,
                     result: None,
-                    error: Some(rpc_error(
-                        -32001,
-                        "unauthorized: invalid or missing token",
-                    )),
+                    error: Some(rpc_error(-32001, "unauthorized: invalid or missing token")),
                 };
             }
         }

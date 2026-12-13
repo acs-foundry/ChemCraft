@@ -1613,7 +1613,10 @@ fn write_sdf_v3000_3d_record(
     coords: &[[f64; 3]],
     extra_hs: &[(usize, [f64; 3])],
 ) {
-    let name = mol.name.as_deref().unwrap_or("ChemCraft-3D");
+    let name = crate::sdf::sanitize_sdf_header_line(
+        mol.name.as_deref().unwrap_or("ChemCraft-3D"),
+        "ChemCraft-3D",
+    );
     let _ = writeln!(out, "{name}");
     // CTAB spec: dimension code ("2D"/"3D") occupies columns 21-22 (0-indexed 20..22)
     let _ = writeln!(out, "  ChemCraft 111926  3D");
@@ -1701,7 +1704,9 @@ fn write_sdf_v3000_3d_record(
     let _ = writeln!(out, "M  V30 END CTAB");
     let _ = writeln!(out, "M  END");
     for (k, v) in &mol.properties {
-        let _ = writeln!(out, "> <{k}>\n{v}\n");
+        let safe_k = crate::sdf::sanitize_sdf_prop_key(k);
+        let safe_v = crate::sdf::sanitize_sdf_prop_value(v);
+        let _ = writeln!(out, "> <{safe_k}>\n{safe_v}\n");
     }
     let _ = writeln!(out, "$$$$");
 }
@@ -1719,7 +1724,10 @@ pub fn write_sdf_v2000_3d(mols: &[&MolGraph]) -> String {
             write_sdf_v3000_3d_record(&mut out, mol, &coords, &extra_hs);
             continue;
         }
-        let name = mol.name.as_deref().unwrap_or("ChemCraft-3D");
+        let name = crate::sdf::sanitize_sdf_header_line(
+            mol.name.as_deref().unwrap_or("ChemCraft-3D"),
+            "ChemCraft-3D",
+        );
         let _ = writeln!(out, "{name}");
         // CTAB spec: dimension code ("2D"/"3D") occupies columns 21-22 (0-indexed 20..22)
         let _ = writeln!(out, "  ChemCraft 111926  3D");
@@ -1779,7 +1787,9 @@ pub fn write_sdf_v2000_3d(mols: &[&MolGraph]) -> String {
         }
         let _ = writeln!(out, "M  END");
         for (k, v) in &mol.properties {
-            let _ = writeln!(out, "> <{k}>\n{v}\n");
+            let safe_k = crate::sdf::sanitize_sdf_prop_key(k);
+            let safe_v = crate::sdf::sanitize_sdf_prop_value(v);
+            let _ = writeln!(out, "> <{safe_k}>\n{safe_v}\n");
         }
         let _ = writeln!(out, "$$$$");
     }

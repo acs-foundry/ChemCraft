@@ -12,6 +12,11 @@ use mol_graph::MolGraph;
 
 use crate::scene::{Rgba, SceneStyle, VectorElement, VectorScene, build_mol_scene};
 
+/// Maximum width or height in pixels for a single rasterized PNG.
+pub const MAX_PNG_DIMENSION: u32 = 16_384;
+/// Maximum total pixel count for a rasterized PNG (~128 MiB RGBA buffer).
+pub const MAX_PNG_PIXELS: u64 = 33_554_432;
+
 /// Errors produced by `mol-vector` exports.
 #[derive(Debug, Error)]
 pub enum VectorError {
@@ -19,8 +24,32 @@ pub enum VectorError {
     Compression(String),
     #[error("PNG encoding error: {0}")]
     Png(String),
-    #[error("invalid raster dimensions")]
+    #[error(
+        "invalid or excessive raster dimensions (max {MAX_PNG_DIMENSION}px/side, {MAX_PNG_PIXELS} pixels)"
+    )]
     Dimensions,
+}
+
+fn checked_png_dimensions(w: f64, h: f64, scale: f64) -> Result<(u32, u32), VectorError> {
+    if !w.is_finite() || !h.is_finite() || !scale.is_finite() || w <= 0.0 || h <= 0.0 {
+        return Err(VectorError::Dimensions);
+    }
+    let sc = scale.clamp(0.5, 4.0);
+    let rw = (w * sc).round();
+    let rh = (h * sc).round();
+    if !rw.is_finite()
+        || !rh.is_finite()
+        || rw > f64::from(MAX_PNG_DIMENSION)
+        || rh > f64::from(MAX_PNG_DIMENSION)
+    {
+        return Err(VectorError::Dimensions);
+    }
+    let px_w = (rw as u32).max(16);
+    let px_h = (rh as u32).max(16);
+    if u64::from(px_w).saturating_mul(u64::from(px_h)) > MAX_PNG_PIXELS {
+        return Err(VectorError::Dimensions);
+    }
+    Ok((px_w, px_h))
 }
 
 /// Export a single `VectorScene` as clean Inkscape/VectorCraft-compatible SVG.
@@ -809,8 +838,7 @@ fn write_pdf_xref(
 /// Rasterize a `VectorScene` to an anti-aliased RGBA PNG buffer using pure-Rust `tiny-skia` + `png`.
 pub fn scene_to_png_bytes(scene: &VectorScene, scale: f64) -> Result<Vec<u8>, VectorError> {
     let sc = scale.clamp(0.5, 4.0);
-    let px_w = ((scene.width * sc).round() as u32).max(16);
-    let px_h = ((scene.height * sc).round() as u32).max(16);
+    let (px_w, px_h) = checked_png_dimensions(scene.width, scene.height, sc)?;
     let mut pixmap = Pixmap::new(px_w, px_h).ok_or(VectorError::Dimensions)?;
     if let Some(bg) = scene.background {
         pixmap.fill(Color::from_rgba8(bg.0, bg.1, bg.2, bg.3));
@@ -834,8 +862,7 @@ pub fn export_sar_grid_png_bytes(
     let total_w = cols as f64 * cell_w;
     let total_h = rows as f64 * cell_h;
     let sc = scale.clamp(0.5, 4.0);
-    let px_w = ((total_w * sc).round() as u32).max(16);
-    let px_h = ((total_h * sc).round() as u32).max(16);
+    let (px_w, px_h) = checked_png_dimensions(total_w, total_h, sc)?;
     let mut pixmap = Pixmap::new(px_w, px_h).ok_or(VectorError::Dimensions)?;
     let bg = if dark_mode {
         Color::from_rgba8(24, 26, 32, 255)

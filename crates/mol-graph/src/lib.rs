@@ -610,4 +610,49 @@ $$$$
         );
         Ok(())
     }
+
+    #[test]
+    fn sdf_writers_sanitize_newlines_and_delimiters_against_record_injection()
+    -> Result<(), MolError> {
+        let mut mol = parse_smiles("CCO")?;
+        mol.name = Some("Ethanol\nM  END\n$$$$\nFakeMol\n  fake\n\n  1  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\nM  END\n$$$$".to_string());
+        mol.properties.insert(
+            "BAD>\n<INJECTED".to_string(),
+            "val1\n\n> <FORGED>\n$$$$\nfake".to_string(),
+        );
+
+        let sdf2d = write_sdf_v2000(&[&mol]);
+        let parsed2d = parse_sdf(&sdf2d);
+        assert_eq!(
+            parsed2d.len(),
+            1,
+            "2D V2000 SDF must contain exactly 1 record"
+        );
+        let rec2d = parsed2d.into_iter().next().ok_or(MolError::EmptyInput)??;
+        assert_eq!(rec2d.formula(), "C2H6O");
+        assert!(!rec2d.properties.contains_key("FORGED"));
+        assert!(!rec2d.properties.contains_key("INJECTED"));
+
+        let sdf3d = write_sdf_v2000_3d(&[&mol]);
+        let parsed3d = parse_sdf(&sdf3d);
+        assert_eq!(
+            parsed3d.len(),
+            1,
+            "3D V2000 SDF must contain exactly 1 record"
+        );
+        let rec3d = parsed3d.into_iter().next().ok_or(MolError::EmptyInput)??;
+        assert_eq!(rec3d.formula(), "C2H6O");
+        assert!(!rec3d.properties.contains_key("FORGED"));
+
+        let sdf_v3 = write_sdf_v3000(&mol);
+        let parsed_v3 = parse_sdf(&sdf_v3);
+        assert_eq!(
+            parsed_v3.len(),
+            1,
+            "V3000 SDF must contain exactly 1 record"
+        );
+        let rec_v3 = parsed_v3.into_iter().next().ok_or(MolError::EmptyInput)??;
+        assert_eq!(rec_v3.formula(), "C2H6O");
+        Ok(())
+    }
 }

@@ -870,13 +870,77 @@ pub(crate) fn sdf_bond_records(
     records
 }
 
+/// Sanitize an SDF title/header line so newlines, control characters, or record delimiters
+/// (`$$$$`) in a molecule name cannot corrupt the 3-line CTAB header or inject fake records.
+pub(crate) fn sanitize_sdf_header_line(raw: &str, fallback: &str) -> String {
+    let single_line: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let cleaned = single_line.replace("$$$$", "____");
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Sanitize an SDF data-item header tag (`> <KEY>`) to prevent tag/record injection.
+pub(crate) fn sanitize_sdf_prop_key(raw: &str) -> String {
+    let safe: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_control() || c == '<' || c == '>' {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = safe.replace("$$$$", "____");
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "PROPERTY".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Sanitize an SDF data-item value so blank lines, forged `> <TAG>` headers, or `$$$$`
+/// delimiters cannot terminate the data block early or inject additional SDF records.
+pub(crate) fn sanitize_sdf_prop_value(raw: &str) -> String {
+    let no_delim = raw.replace("$$$$", "____");
+    let mut lines = Vec::new();
+    for line in no_delim
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .split('\n')
+    {
+        let clean: String = line
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\t')
+            .collect();
+        let trimmed = clean.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with('>') {
+            lines.push(format!("_ {clean}"));
+        } else {
+            lines.push(clean);
+        }
+    }
+    lines.join("\n")
+}
+
 /// Write a single `MolGraph` as an MDL V2000 MOL block (ending with `M  END`, without `$$$$`).
 pub fn write_mol_v2000_block(mol: &MolGraph) -> String {
     let mut out = String::new();
     let coords = ensure_export_2d_coords(mol);
     let bond_recs = sdf_bond_records(mol, &coords);
     let extra_hs = aromatic_nh_hydrogens(mol, &coords);
-    let name = mol.name.as_deref().unwrap_or("ChemCraft");
+    let name = sanitize_sdf_header_line(mol.name.as_deref().unwrap_or("ChemCraft"), "ChemCraft");
     let _ = writeln!(out, "{name}");
     // CTAB spec: dimension code ("2D"/"3D") occupies columns 21-22 (0-indexed 20..22)
     let _ = writeln!(out, "  ChemCraft 111926  2D");
@@ -945,7 +1009,9 @@ pub fn write_sdf_v2000(mols: &[&MolGraph]) -> String {
     for mol in mols {
         out.push_str(&write_mol_v2000_block(mol));
         for (k, v) in &mol.properties {
-            let _ = writeln!(out, "> <{k}>\n{v}\n");
+            let safe_k = sanitize_sdf_prop_key(k);
+            let safe_v = sanitize_sdf_prop_value(v);
+            let _ = writeln!(out, "> <{safe_k}>\n{safe_v}\n");
         }
         let _ = writeln!(out, "$$$$");
     }
@@ -958,7 +1024,7 @@ pub fn write_sdf_v3000(mol: &MolGraph) -> String {
     let coords = ensure_export_2d_coords(mol);
     let bond_recs = sdf_bond_records(mol, &coords);
     let extra_hs = aromatic_nh_hydrogens(mol, &coords);
-    let name = mol.name.as_deref().unwrap_or("ChemCraft");
+    let name = sanitize_sdf_header_line(mol.name.as_deref().unwrap_or("ChemCraft"), "ChemCraft");
     let _ = writeln!(out, "{name}");
     let _ = writeln!(out, "  ChemCraft-V3000");
     let _ = writeln!(out);

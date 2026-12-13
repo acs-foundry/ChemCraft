@@ -322,4 +322,28 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn png_export_rejects_excessive_grid_and_scene_dimensions_without_allocating()
+    -> Result<(), MolError> {
+        let mut mol = parse_smiles("c1ccccc1")?;
+        generate_2d_coords(&mut mol);
+        // 1,000 molecules in a single column would exceed 1 GB RGBA without a cap (F3-20 / C6).
+        let many: Vec<(&str, &mol_graph::MolGraph)> = vec![("Benzene", &mol); 1_000];
+        let err = export_sar_grid_png_bytes(&many, 1, 250.0, 210.0, false, 2.0);
+        assert!(matches!(err, Err(VectorError::Dimensions)));
+
+        // Total pixel budget exceeded even when each side is within MAX_PNG_DIMENSION
+        let big_style = SceneStyle {
+            width: 8_000.0,
+            height: 8_000.0,
+            ..SceneStyle::default()
+        };
+        let big_scene = build_mol_scene(&mol, &big_style, &[]);
+        assert!(matches!(
+            scene_to_png_bytes(&big_scene, 1.0),
+            Err(VectorError::Dimensions)
+        ));
+        Ok(())
+    }
 }

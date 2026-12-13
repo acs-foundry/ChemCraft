@@ -1,9 +1,9 @@
-# ChemCraft v2.0.0
+# ChemCraft v2.3.0
 
 **Local-First, Clean-Room 2D Vector + 3D Molecular Design, Retrosynthesis & SAR Workbench in Pure Rust**  
 *(Works side-by-side with [`AdmetCraft`](../AdmetCraft) for deep ADMET/PK, [`DockCraft`](../DockCraft) for 3D SBDD/MD/FEP & [`ChimeraX`](https://www.cgl.ucsf.edu/chimerax/) for macromolecular 3D)*
 
-`ChemCraft v2.0.0` combines ChemDraw/VectorCraft-style 2D chemical drawing, interactive pure-Rust 3D molecular visualization, DataWarrior-style SAR exploration (ECFP4 Tanimoto, SMARTS, MMP & Activity Cliffs), Retro\* synthesis planning, one-click **UCSF ChimeraX / DockCraft / AdmetCraft** handoff — all written in **100% safe, offline pure Rust** (`#![forbid(unsafe_code)]`, zero `.unwrap()` / `.expect()` / `panic!()`).
+`ChemCraft v2.3.0` combines ChemDraw/VectorCraft-style 2D chemical drawing, interactive pure-Rust 3D molecular visualization, DataWarrior-style SAR exploration (ECFP4 Tanimoto, SMARTS, MMP & Activity Cliffs), Retro\* synthesis planning, one-click **UCSF ChimeraX / DockCraft / AdmetCraft** handoff — all written in **100% safe, offline pure Rust** (`#![forbid(unsafe_code)]`, zero `.unwrap()` / `.expect()` / `panic!()`).
 
 > **v2.0.0 breaking change:** peptide / NRP / NRPS design has been extracted from ChemCraft. It now lives in the private [`GeneCraft`](https://github.com/acs-foundry/GeneCraft) repository, together with the downstream synthesis-module and gene-design layers. ChemCraft deliberately has no private dependency: interoperability uses public handoff formats (SMILES, HELM, JSON bundles and Craft Link).
 
@@ -113,3 +113,8 @@ chemcraft-cli mcp --read-root ./data --write-root ./exports --tcp 127.0.0.1:7878
 - `structural_key()` produces a deterministic topological `CCKEY-...` digest from canonical SMILES (does not invoke external C InChI binaries).
 - Live ADMET descriptors run cleanly standalone inside `mol-admet-bridge` (with optional `admetcraft-cli` IPC discovery when enabled).
 - Peptide / NRPS design and gene synthesis live in the private `GeneCraft` repository; ChemCraft only exchanges open formats with it.
+
+## License & Trademarks
+Dual-licensed under `MIT` or `Apache-2.0`.
+
+*All third-party product and software names (including ChemDraw, MarvinSketch, DataWarrior, UCSF ChimeraX, and RDKit) are trademarks or registered trademarks of their respective owners; ChemCraft is an independent clean-room project with no affiliation or endorsement.*
